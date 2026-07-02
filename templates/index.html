@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visor Portable Geoespacial</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-fullscreen@1.0.2/dist/leaflet.fullscreen.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet-measure/3.1.0/leaflet-measure.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+    <div id="app">
+        <aside id="sidebar">
+            <div class="sidebar-header">
+                <h1><i class="fas fa-globe-americas"></i> Visor Portable</h1>
+                <p class="subtitle">Geoespacial</p>
+            </div>
+
+            <nav class="sidebar-nav">
+                <button class="nav-btn active" data-tab="local">
+                    <i class="fas fa-folder-tree"></i> Bases
+                </button>
+                <button class="nav-btn" data-tab="qgis">
+                    <i class="fas fa-file-code"></i> Cargue Externo
+                </button>
+                <button class="nav-btn" data-tab="wms">
+                    <i class="fas fa-map-marked-alt"></i> WMS
+                </button>
+            </nav>
+
+            <div class="sidebar-content">
+                <div id="tab-local" class="tab-content active">
+                    <h3><i class="fas fa-folder-tree"></i> Bases Locales</h3>
+                    <p class="help-text">
+                        Coloca tus archivos GIS en la carpeta <strong>data/</strong> junto al visor.
+                        Se escanean automáticamente GeoPackage, Shapefile, GeoJSON, KML, GPX y File Geodatabase.
+                    </p>
+                    <button id="btn-scan" class="btn-primary">
+                        <i class="fas fa-sync"></i> Escanear carpeta data/
+                    </button>
+                    <div id="local-status" class="status-box"></div>
+                    <div id="local-tree" class="table-list"></div>
+                </div>
+
+                <div id="tab-qgis" class="tab-content">
+                    <h3><i class="fas fa-file-code"></i> Cargue Externo (QGIS)</h3>
+                    <p class="help-text">Carga un proyecto .qgs o .qgz para importar sus capas y estilos.</p>
+                    <form id="qgis-form">
+                        <div class="form-group">
+                            <label>Seleccionar archivo</label>
+                            <input type="file" id="qgis-file" accept=".qgs,.qgz">
+                        </div>
+                        <button type="button" id="qgis-upload" class="btn-primary">
+                            <i class="fas fa-upload"></i> Cargar Proyecto
+                        </button>
+                    </form>
+                    <div id="qgis-status" class="status-box"></div>
+                    <div id="qgis-layers" class="table-list"></div>
+                </div>
+
+                <div id="tab-wms" class="tab-content">
+                    <h3><i class="fas fa-map-marked-alt"></i> Servicios WMS</h3>
+                    <p class="help-text">
+                        Conéctate a servicios WMS de instituciones colombianas u otros servidores OGC.
+                        Selecciona un preset o ingresa una URL personalizada.
+                    </p>
+                    <div class="form-group">
+                        <label>Institución / Preset</label>
+                        <select id="wms-preset">
+                            <option value="">-- Personalizada --</option>
+                            <option value="sgc_geologico">SGC - Atlas Geológico de Colombia</option>
+                            <option value="sgc_geoquimico">SGC - Atlas Geoquímico V2016</option>
+                            <option value="sgc_amenaza_mm">SGC - Amenaza Movimientos Masa 100K</option>
+                            <option value="sgc_carbonifero">SGC - Mapa Potencial Carbonífero</option>
+                            <option value="sgc_gnss">SGC - Estaciones GNSS 2014</option>
+                            <option value="sgc_pexas">SGC - Cartografía Geol. Disponible</option>
+                            <option value="usgs_topo">USGS - Topographic National Map</option>
+                            <option value="nasa_gibs">NASA GIBS - Satélite MODIS/VIIRS</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>URL del servicio WMS (GetCapabilities)</label>
+                        <input type="text" id="wms-url" placeholder="https://ejemplo.com/wms?SERVICE=WMS&REQUEST=GetCapabilities">
+                    </div>
+                    <button id="btn-wms-connect" class="btn-primary">
+                        <i class="fas fa-plug"></i> Obtener Capas
+                    </button>
+                    <div id="wms-status" class="status-box"></div>
+                    <div id="wms-layers" class="table-list" style="margin-top:8px">
+                        <p class="help-text">Conéctate a un servicio para ver sus capas disponibles.</p>
+                    </div>
+                    <div id="wms-actions" style="display:none; margin-top:8px">
+                        <button id="btn-wms-add" class="btn-primary">
+                            <i class="fas fa-plus"></i> Agregar capas seleccionadas
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <main id="map-container">
+            <div id="map"></div>
+            <div id="map-coords" class="map-coords">
+                <span id="coord-mouse">Lat: --, Lon: --</span>
+                <span id="coord-scale">Escala: --</span>
+                <span id="coord-zoom">Zoom: --</span>
+            </div>
+
+            <div id="map-float-stack" class="map-float-stack">
+                <div id="layer-panel" class="map-float-panel">
+                    <div class="float-panel-header" id="layer-panel-toggle">
+                        <i class="fas fa-layer-group"></i>
+                        <span id="layer-count">0</span>
+                        <i class="fas fa-chevron-up toggle-icon"></i>
+                    </div>
+                    <div id="layer-panel-body" class="float-panel-body">
+                        <div id="layer-list" class="layer-list">
+                            <p class="help-text">No hay capas cargadas.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="settings-panel" class="map-float-panel">
+                    <div class="float-panel-header" id="settings-panel-toggle">
+                        <i class="fas fa-cog"></i> Ajustes
+                        <i class="fas fa-chevron-up toggle-icon"></i>
+                    </div>
+                    <div id="settings-panel-body" class="float-panel-body">
+                        <div class="form-group" style="margin-bottom:6px">
+                            <label>Mapa base</label>
+                            <select id="basemap-select">
+                                <option value="osm">OpenStreetMap</option>
+                                <option value="satellite">Satélite (Esri)</option>
+                                <option value="topo">Topográfico (OpenTopoMap)</option>
+                                <option value="dark">Oscuro (CARTO)</option>
+                                <option value="streets">Calles (OSM.de)</option>
+                                <option value="hot">Humanitario (HOT)</option>
+                                <option value="esri_streets">Calles (Esri)</option>
+                                <option value="esri_topo">Topográfico (Esri)</option>
+                                <option value="positron">Claro (CARTO Positron)</option>
+                                <option value="cyclosm">Ciclismo (CyclOSM)</option>
+                                <option value="hydda">Hydda Full</option>
+                                <option value="wikimedia">Wikimedia</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:6px">
+                            <label>Opacidad de capas</label>
+                            <input type="range" id="default-opacity" min="0" max="1" step="0.1" value="0.8">
+                        </div>
+                        <button id="btn-reset-map" class="btn-primary" style="margin-top:4px;padding:6px;font-size:0.75rem">
+                            <i class="fas fa-redo"></i> Restablecer Vista
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="query-btn-float" class="map-float-btn" title="Consultas" style="bottom:90px;right:10px;">
+                <i class="fas fa-search"></i>
+            </div>
+            <div id="query-popup-menu" class="float-popup-menu">
+                <button class="popup-option" id="btn-identify">
+                    <i class="fas fa-mouse-pointer"></i> Identificar
+                </button>
+                <button class="popup-option" id="btn-measure">
+                    <i class="fas fa-ruler"></i> Medir
+                </button>
+                <button class="popup-option" id="btn-filter">
+                    <i class="fas fa-filter"></i> Filtrar
+                </button>
+            </div>
+
+            <div id="export-btn-float" class="map-float-btn" title="Exportar">
+                <i class="fas fa-download"></i>
+            </div>
+            <div id="export-popup-menu" class="float-popup-menu">
+                <button class="popup-option" id="btn-export-png-float">
+                    <i class="fas fa-image"></i> PNG
+                </button>
+                <button class="popup-option" id="btn-export-pdf-float">
+                    <i class="fas fa-file-pdf"></i> PDF
+                </button>
+                <button class="popup-option" id="btn-export-geojson-float">
+                    <i class="fas fa-file-code"></i> GeoJSON
+                </button>
+            </div>
+        </main>
+
+        <div id="feature-popup" class="feature-popup" style="display:none;">
+            <div class="popup-header">
+                <h4>Propiedades</h4>
+                <button id="close-popup">&times;</button>
+            </div>
+            <div id="popup-content" class="popup-content"></div>
+        </div>
+    </div>
+
+    <div id="loading-overlay" style="display:none;">
+        <div class="spinner"></div>
+        <p>Cargando...</p>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    <script src="https://unpkg.com/leaflet-fullscreen@1.0.2/dist/Leaflet.fullscreen.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet-measure/3.1.0/leaflet-measure.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="/static/js/main.js"></script>
+</body>
+</html>
